@@ -1,39 +1,29 @@
-name: Native ARM64 Image Export (Skopeo)
+name: Export Guacamole NATIVE ARM64
 on: 
   workflow_dispatch: 
 
 jobs:
-  export-arm64:
+  build-arm64:
     runs-on: ubuntu-latest
     steps:
-      - name: Install Skopeo
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y skopeo
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
 
-      - name: Force Pull and Save ARM64 Images
+      - name: Pull Native ARM64 Images
         run: |
-          # 创建一个存放 tar 包的目录
-          mkdir -p bundle
+          # 强制拉取 linux/arm64 版本
+          docker pull --platform linux/arm64 guacamole/guacamole:1.5.5
+          docker pull --platform linux/arm64 guacamole/guacd:1.5.5
+          docker pull --platform linux/arm64 postgres:15-alpine
           
-          # 使用 skopeo 强制下载 arm64 架构并保存为 docker-archive 格式
-          echo "Fetching Guacamole Web..."
-          skopeo copy --override-os linux --override-arch arm64 \
-            docker://docker.io/guacamole/guacamole:1.5.5 \
-            docker-archive:bundle/guacamole.tar:guacamole/guacamole:1.5.5
-          
-          echo "Fetching Guacd..."
-          skopeo copy --override-os linux --override-arch arm64 \
-            docker://docker.io/guacamole/guacd:1.5.5 \
-            docker-archive:bundle/guacd.tar:guacamole/guacd:1.5.5
-          
-          echo "Fetching Postgres..."
-          skopeo copy --override-os linux --override-arch arm64 \
-            docker://docker.io/library/postgres:15-alpine \
-            docker-archive:bundle/postgres.tar:postgres:15-alpine
+          # 打包成原生镜像包
+          docker save -o guacamole-native-m4.tar \
+            guacamole/guacamole:1.5.5 \
+            guacamole/guacd:1.5.5 \
+            postgres:15-alpine
 
-      - name: Upload Artifact
+      - name: Upload Native Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: guacamole-m4-native-bundle
-          path: bundle/
+          name: guac-m4-native
+          path: guacamole-native-m4.tar
