@@ -1,23 +1,29 @@
-name: Export Guacamole Images
+name: Export Guacamole ARM64 Images
 on: 
-  workflow_dispatch: # 允许手动触发执行
+  workflow_dispatch: 
 
 jobs:
   export-docker-images:
     runs-on: ubuntu-latest
     steps:
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3 # 允许 GitHub 服务器模拟 ARM 环境
+
       - name: Pull and Save Docker Images
         run: |
-          # 让 GitHub 服务器极速拉取三个核心镜像
-          docker pull guacamole/guacamole:1.5.5
-          docker pull guacamole/guacd:1.5.5
-          docker pull postgres:15-alpine
+          # 加上 --platform linux/arm64 确保拉取的是适配 M4 芯片的镜像
+          docker pull --platform linux/arm64 guacamole/guacamole:1.5.5
+          docker pull --platform linux/arm64 guacamole/guacd:1.5.5
+          docker pull --platform linux/arm64 postgres:15-alpine
           
-          # 将这三个镜像打包成一个 .tar 离线文件
-          docker save -o guacamole-images.tar guacamole/guacamole:1.5.5 guacamole/guacd:1.5.5 postgres:15-alpine
+          # 打包
+          docker save -o guacamole-m4-images.tar \
+            guacamole/guacamole:1.5.5 \
+            guacamole/guacd:1.5.5 \
+            postgres:15-alpine
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: guacamole-offline-bundle
-          path: guacamole-images.tar
+          name: guacamole-m4-bundle
+          path: guacamole-m4-images.tar
