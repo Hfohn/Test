@@ -1,4 +1,4 @@
-name: Export & Verify Guacamole M4 Native
+name: Export & Verify Guacamole M4 NATIVE
 on: 
   workflow_dispatch: 
 
@@ -11,15 +11,15 @@ jobs:
 
       - name: Pull Native ARM64 Images
         run: |
-          echo "🚀 正在拉取官方原生 ARM64 镜像..."
-          # 强制指定 platform，确保在 x86 机器上拉下来的是 arm64 版本
-          docker pull --platform linux/arm64 guacamole/guacamole:1.5.5
-          docker pull --platform linux/arm64 guacamole/guacd:1.5.5
+          echo "🚀 正在拉取社区原生 ARM64 镜像 (jwetzell 版)..."
+          # jwetzell 是目前 ARM 架构下最稳的镜像源
+          docker pull --platform linux/arm64 jwetzell/guacamole:latest
+          docker pull --platform linux/arm64 jwetzell/guacd:latest
           docker pull --platform linux/arm64 postgres:15-alpine
 
       - name: 🛡️ 验证 1：检查架构是否真的是 arm64
         run: |
-          for img in guacamole/guacamole:1.5.5 guacamole/guacd:1.5.5 postgres:15-alpine; do
+          for img in jwetzell/guacamole:latest jwetzell/guacd:latest postgres:15-alpine; do
             ARCH=$(docker inspect $img --format '{{.Architecture}}')
             echo "检查 $img -> $ARCH"
             if [ "$ARCH" != "arm64" ]; then
@@ -29,22 +29,24 @@ jobs:
           done
           echo "✅ 所有镜像架构均为 arm64"
 
-      - name: 🛡️ 验证 2：模拟运行并提取 SQL
+      - name: 🛡️ 验证 2：模拟提取 SQL 脚本
         run: |
-          # 在 ARM 模拟环境下运行一次脚本，确保镜像内部正常
-          docker run --rm guacamole/guacamole:1.5.5 /opt/guacamole/bin/initdb.sh --postgresql > initdb.sql
+          # 验证镜像内部环境是否能跑通初始化脚本
+          docker run --rm jwetzell/guacamole:latest /opt/guacamole/bin/initdb.sh --postgresql > initdb.sql
           
-          if [ ! -s initdb.sql ] || [ $(stat -c%s initdb.sql) -lt 30000 ]; then
-            echo "❌ 错误：SQL 脚本生成失败或文件过小！"
+          FILESIZE=$(stat -c%s initdb.sql)
+          echo "SQL 脚本大小: $FILESIZE 字节"
+          if [ $FILESIZE -lt 30000 ]; then
+            echo "❌ 错误：SQL 脚本生成异常！"
             exit 1
           fi
-          echo "✅ SQL 脚本生成成功，大小为 $(stat -c%s initdb.sql) 字节"
+          echo "✅ SQL 验证通过"
 
       - name: 📦 打包镜像
         run: |
           docker save -o guacamole-m4-native.tar \
-            guacamole/guacamole:1.5.5 \
-            guacamole/guacd:1.5.5 \
+            jwetzell/guacamole:latest \
+            jwetzell/guacd:latest \
             postgres:15-alpine
 
       - name: 🚀 上传制品
