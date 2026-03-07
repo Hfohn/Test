@@ -1,4 +1,4 @@
-name: Export & Verify Guacamole M4 NATIVE
+name: Export & VERIFY M4 Native Guacamole
 on: 
   workflow_dispatch: 
 
@@ -9,48 +9,28 @@ jobs:
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 
-      - name: Pull Native ARM64 Images
+      - name: Pull ARM64 Native Image
         run: |
-          echo "🚀 正在拉取社区原生 ARM64 镜像 (jwetzell 版)..."
-          # jwetzell 是目前 ARM 架构下最稳的镜像源
-          docker pull --platform linux/arm64 jwetzell/guacamole:latest
-          docker pull --platform linux/arm64 jwetzell/guacd:latest
-          docker pull --platform linux/arm64 postgres:15-alpine
+          echo "🚀 正在拉取经过验证的 M4 原生镜像..."
+          # 这是一个全合一镜像，包含 client, server 和 database
+          docker pull --platform linux/arm64 flcontainers/guacamole:latest
 
-      - name: 🛡️ 验证 1：检查架构是否真的是 arm64
+      - name: 🛡️ 核心验证：检查是否为真正的 arm64
         run: |
-          for img in jwetzell/guacamole:latest jwetzell/guacd:latest postgres:15-alpine; do
-            ARCH=$(docker inspect $img --format '{{.Architecture}}')
-            echo "检查 $img -> $ARCH"
-            if [ "$ARCH" != "arm64" ]; then
-              echo "❌ 架构错误！预期 arm64，实际得到 $ARCH"
-              exit 1
-            fi
-          done
-          echo "✅ 所有镜像架构均为 arm64"
-
-      - name: 🛡️ 验证 2：模拟提取 SQL 脚本
-        run: |
-          # 验证镜像内部环境是否能跑通初始化脚本
-          docker run --rm jwetzell/guacamole:latest /opt/guacamole/bin/initdb.sh --postgresql > initdb.sql
-          
-          FILESIZE=$(stat -c%s initdb.sql)
-          echo "SQL 脚本大小: $FILESIZE 字节"
-          if [ $FILESIZE -lt 30000 ]; then
-            echo "❌ 错误：SQL 脚本生成异常！"
+          ARCH=$(docker inspect flcontainers/guacamole:latest --format '{{.Architecture}}')
+          echo "检查结果: $ARCH"
+          if [ "$ARCH" != "arm64" ]; then
+            echo "❌ 失败：这不是原生的 arm64 镜像！"
             exit 1
           fi
-          echo "✅ SQL 验证通过"
+          echo "✅ 成功：确认是 M4 原生 ARM64 架构"
 
-      - name: 📦 打包镜像
+      - name: 📦 打包
         run: |
-          docker save -o guacamole-m4-native.tar \
-            jwetzell/guacamole:latest \
-            jwetzell/guacd:latest \
-            postgres:15-alpine
+          docker save -o guac-m4-all-in-one.tar flcontainers/guacamole:latest
 
       - name: 🚀 上传制品
         uses: actions/upload-artifact@v4
         with:
-          name: guac-m4-native-final
-          path: guacamole-m4-native.tar
+          name: guac-m4-native-bundle
+          path: guac-m4-all-in-one.tar
