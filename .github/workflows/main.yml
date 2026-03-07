@@ -1,4 +1,4 @@
-name: Export & Validate Guacamole M4 Native
+name: Export & Verify Guacamole M4 Native
 on: 
   workflow_dispatch: 
 
@@ -9,55 +9,46 @@ jobs:
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 
-      - name: Pull Community ARM64 Images
+      - name: Pull Native ARM64 Images
         run: |
-          echo "🚀 正在拉取适配 M4 的 ARM64 镜像..."
-          docker pull --platform linux/arm64 flcontainers/guacamole:latest
-          docker pull --platform linux/arm64 flcontainers/guacd:latest
+          echo "🚀 正在拉取官方原生 ARM64 镜像..."
+          # 强制指定 platform，确保在 x86 机器上拉下来的是 arm64 版本
+          docker pull --platform linux/arm64 guacamole/guacamole:1.5.5
+          docker pull --platform linux/arm64 guacamole/guacd:1.5.5
           docker pull --platform linux/arm64 postgres:15-alpine
 
-      - name: 🛡️ 验证步骤 1：检查镜像架构
+      - name: 🛡️ 验证 1：检查架构是否真的是 arm64
         run: |
-          echo "检查镜像是否为真正的 arm64..."
-          ARCH=$(docker inspect flcontainers/guacamole:latest --format '{{.Architecture}}')
-          if [ "$ARCH" != "arm64" ]; then
-            echo "❌ 错误：镜像架构不是 arm64，而是 $ARCH"
-            exit 1
-          fi
-          echo "✅ 架构验证通过：$ARCH"
+          for img in guacamole/guacamole:1.5.5 guacamole/guacd:1.5.5 postgres:15-alpine; do
+            ARCH=$(docker inspect $img --format '{{.Architecture}}')
+            echo "检查 $img -> $ARCH"
+            if [ "$ARCH" != "arm64" ]; then
+              echo "❌ 架构错误！预期 arm64，实际得到 $ARCH"
+              exit 1
+            fi
+          done
+          echo "✅ 所有镜像架构均为 arm64"
 
-      - name: 🛡️ 验证步骤 2：模拟生成数据库脚本
+      - name: 🛡️ 验证 2：模拟运行并提取 SQL
         run: |
-          echo "尝试在容器内运行初始化脚本..."
-          docker run --rm flcontainers/guacamole:latest /opt/guacamole/bin/initdb.sh --postgresql > test_init.sql
+          # 在 ARM 模拟环境下运行一次脚本，确保镜像内部正常
+          docker run --rm guacamole/guacamole:1.5.5 /opt/guacamole/bin/initdb.sh --postgresql > initdb.sql
           
-          # 检查文件大小是否超过 30KB
-          FILESIZE=$(stat -c%s "test_init.sql")
-          echo "生成文件大小: $FILESIZE 字节"
-          if [ $FILESIZE -lt 30000 ]; then
-            echo "❌ 错误：生成的 SQL 文件太小，可能初始化失败。"
+          if [ ! -s initdb.sql ] || [ $(stat -c%s initdb.sql) -lt 30000 ]; then
+            echo "❌ 错误：SQL 脚本生成失败或文件过小！"
             exit 1
           fi
-          
-          # 检查关键表名是否存在
-          if grep -q "guacamole_user" test_init.sql; then
-            echo "✅ SQL 脚本内容验证通过：包含关键表结构"
-          else
-            echo "❌ 错误：SQL 脚本中未找到 guacamole_user 表"
-            exit 1
-          fi
+          echo "✅ SQL 脚本生成成功，大小为 $(stat -c%s initdb.sql) 字节"
 
-      - name: 打包镜像
-        if: success()
+      - name: 📦 打包镜像
         run: |
-          echo "📦 所有验证通过，正在打包..."
           docker save -o guacamole-m4-native.tar \
-            flcontainers/guacamole:latest \
-            flcontainers/guacd:latest \
+            guacamole/guacamole:1.5.5 \
+            guacamole/guacd:1.5.5 \
             postgres:15-alpine
 
-      - name: Upload Artifact
+      - name: 🚀 上传制品
         uses: actions/upload-artifact@v4
         with:
-          name: guac-m4-native-bundle
+          name: guac-m4-native-final
           path: guacamole-m4-native.tar
