@@ -1,23 +1,31 @@
-name: Export Guacamole ARM64 Images
+name: Force Export Guacamole ARM64 Images
 on: 
   workflow_dispatch: 
 
 jobs:
-  export-docker-images:
+  export-arm64:
     runs-on: ubuntu-latest
     steps:
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3 # 允许 GitHub 服务器模拟 ARM 环境
+        uses: docker/setup-qemu-action@v3
 
-      - name: Pull and Save Docker Images
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Pull and Verify ARM64 Images
         run: |
-          # 加上 --platform linux/arm64 确保拉取的是适配 M4 芯片的镜像
+          # 使用 buildx 创建本地镜像，强制指定平台
           docker pull --platform linux/arm64 guacamole/guacamole:1.5.5
           docker pull --platform linux/arm64 guacamole/guacd:1.5.5
           docker pull --platform linux/arm64 postgres:15-alpine
           
+          # 验证架构（如果这里输出不是 arm64，任务会自动报错停止）
+          docker image inspect guacamole/guacamole:1.5.5 | grep Architecture | grep arm64
+          docker image inspect guacamole/guacd:1.5.5 | grep Architecture | grep arm64
+          docker image inspect postgres:15-alpine | grep Architecture | grep arm64
+
           # 打包
-          docker save -o guacamole-m4-images.tar \
+          docker save -o guacamole-m4-native.tar \
             guacamole/guacamole:1.5.5 \
             guacamole/guacd:1.5.5 \
             postgres:15-alpine
@@ -25,5 +33,5 @@ jobs:
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: guacamole-m4-bundle
-          path: guacamole-m4-images.tar
+          name: guacamole-m4-native-bundle
+          path: guacamole-m4-native.tar
