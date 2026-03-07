@@ -1,4 +1,4 @@
-name: Force Export Guacamole ARM64 Images
+name: Native ARM64 Image Export (Skopeo)
 on: 
   workflow_dispatch: 
 
@@ -6,32 +6,34 @@ jobs:
   export-arm64:
     runs-on: ubuntu-latest
     steps:
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Pull and Verify ARM64 Images
+      - name: Install Skopeo
         run: |
-          # 使用 buildx 创建本地镜像，强制指定平台
-          docker pull --platform linux/arm64 guacamole/guacamole:1.5.5
-          docker pull --platform linux/arm64 guacamole/guacd:1.5.5
-          docker pull --platform linux/arm64 postgres:15-alpine
-          
-          # 验证架构（如果这里输出不是 arm64，任务会自动报错停止）
-          docker image inspect guacamole/guacamole:1.5.5 | grep Architecture | grep arm64
-          docker image inspect guacamole/guacd:1.5.5 | grep Architecture | grep arm64
-          docker image inspect postgres:15-alpine | grep Architecture | grep arm64
+          sudo apt-get update
+          sudo apt-get install -y skopeo
 
-          # 打包
-          docker save -o guacamole-m4-native.tar \
-            guacamole/guacamole:1.5.5 \
-            guacamole/guacd:1.5.5 \
-            postgres:15-alpine
+      - name: Force Pull and Save ARM64 Images
+        run: |
+          # 创建一个存放 tar 包的目录
+          mkdir -p bundle
+          
+          # 使用 skopeo 强制下载 arm64 架构并保存为 docker-archive 格式
+          echo "Fetching Guacamole Web..."
+          skopeo copy --override-os linux --override-arch arm64 \
+            docker://docker.io/guacamole/guacamole:1.5.5 \
+            docker-archive:bundle/guacamole.tar:guacamole/guacamole:1.5.5
+          
+          echo "Fetching Guacd..."
+          skopeo copy --override-os linux --override-arch arm64 \
+            docker://docker.io/guacamole/guacd:1.5.5 \
+            docker-archive:bundle/guacd.tar:guacamole/guacd:1.5.5
+          
+          echo "Fetching Postgres..."
+          skopeo copy --override-os linux --override-arch arm64 \
+            docker://docker.io/library/postgres:15-alpine \
+            docker-archive:bundle/postgres.tar:postgres:15-alpine
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
           name: guacamole-m4-native-bundle
-          path: guacamole-m4-native.tar
+          path: bundle/
