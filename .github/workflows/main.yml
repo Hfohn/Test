@@ -1,36 +1,54 @@
-name: Export & VERIFY M4 Native Guacamole
-on: 
-  workflow_dispatch: 
+name: Docker Image Fetcher (M4 Native Support)
+on:
+  workflow_dispatch:
+    inputs:
+      image_names:
+        description: '输入要下载的镜像（多个用空格隔开，例如：bitnami/guacamole:latest cloudflare/cloudflared:latest）'
+        required: true
+        default: 'cloudflare/cloudflared:latest'
+      arch:
+        description: '镜像架构'
+        required: true
+        default: 'arm64'
+        type: choice
+        options:
+          - arm64
+          - amd64
 
 jobs:
-  build-and-verify:
+  fetch-and-pack:
     runs-on: ubuntu-latest
     steps:
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 
-      - name: Pull ARM64 Native Image
+      - name: Pull and Verify Images
         run: |
-          echo "🚀 正在拉取经过验证的 M4 原生镜像..."
-          # 这是一个全合一镜像，包含 client, server 和 database
-          docker pull --platform linux/arm64 flcontainers/guacamole:latest
+          # 将输入的镜像名转换为数组
+          IFS=' ' read -r -a IMAGES <<< "${{ github.event.inputs.image_names }}"
+          
+          for img in "${IMAGES[@]}"; do
+            echo "📥 正在拉取适配 ${{ github.event.inputs.arch }} 的镜像: $img"
+            docker pull --platform linux/${{ github.event.inputs.arch }} $img
+            
+            # 架构验证
+            REAL_ARCH=$(docker inspect $img --format '{{.Architecture}}')
+            if [ "$REAL_ARCH" != "${{ github.event.inputs.arch }}" ]; then
+              echo "❌ 架构校验失败：预期 ${{ github.event.inputs.arch }}，实际 $REAL_ARCH"
+              exit 1
+            fi
+            echo "✅ $img ($REAL_ARCH) 校验通过"
+          done
 
-      - name: 🛡️ 核心验证：检查是否为真正的 arm64
+      - name: Create Package
         run: |
-          ARCH=$(docker inspect flcontainers/guacamole:latest --format '{{.Architecture}}')
-          echo "检查结果: $ARCH"
-          if [ "$ARCH" != "arm64" ]; then
-            echo "❌ 失败：这不是原生的 arm64 镜像！"
-            exit 1
-          fi
-          echo "✅ 成功：确认是 M4 原生 ARM64 架构"
+          # 获取所有刚才拉取的镜像 ID/名称并打包
+          docker save -o workspace-images.tar ${{ github.event.inputs.image_names }}
+          echo "📦 打包完成：workspace-images.tar"
 
-      - name: 📦 打包
-        run: |
-          docker save -o guac-m4-all-in-one.tar flcontainers/guacamole:latest
-
-      - name: 🚀 上传制品
+      - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: guac-m4-native-bundle
-          path: guac-m4-all-in-one.tar
+          name: docker-package-${{ github.event.inputs.arch }}
+          path: workspace-images.tar
+          retention-days: 1  # 节省空间，只保留一天
