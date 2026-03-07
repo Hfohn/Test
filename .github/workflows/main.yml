@@ -1,29 +1,39 @@
-name: Export Guacamole NATIVE ARM64
+name: Export Guacamole REAL ARM64
 on: 
   workflow_dispatch: 
 
 jobs:
-  build-arm64:
+  export-arm64:
     runs-on: ubuntu-latest
     steps:
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v3 # 核心：模拟 ARM64 环境
 
-      - name: Pull Native ARM64 Images
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3 # 核心：启用多架构拉取能力
+
+      - name: Pull and Verify ARM64 Images
         run: |
-          # 强制拉取 linux/arm64 版本
+          # 1. 强制拉取 ARM64 镜像
           docker pull --platform linux/arm64 guacamole/guacamole:1.5.5
           docker pull --platform linux/arm64 guacamole/guacd:1.5.5
           docker pull --platform linux/arm64 postgres:15-alpine
           
-          # 打包成原生镜像包
-          docker save -o guacamole-native-m4.tar \
+          # 2. 【核心自检】检查架构，如果不是 arm64，这一步会直接报错终止
+          echo "Checking architectures..."
+          docker inspect guacamole/guacamole:1.5.5 | grep -i 'Architecture' | grep 'arm64'
+          docker inspect guacamole/guacd:1.5.5 | grep -i 'Architecture' | grep 'arm64'
+          docker inspect postgres:15-alpine | grep -i 'Architecture' | grep 'arm64'
+          echo "All images are confirmed ARM64!"
+
+          # 3. 打包
+          docker save -o guacamole-m4-native.tar \
             guacamole/guacamole:1.5.5 \
             guacamole/guacd:1.5.5 \
             postgres:15-alpine
 
-      - name: Upload Native Artifact
+      - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: guac-m4-native
-          path: guacamole-native-m4.tar
+          name: guac-m4-native-bundle
+          path: guacamole-m4-native.tar
